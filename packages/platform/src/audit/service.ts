@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, sign, verify, type KeyObject } from "node:crypto";
 
 import { toUtcTimestamp } from "../../../domain/src/index.js";
 
@@ -288,3 +288,87 @@ export class InMemoryAuditStore implements AuditStore {
 export function verifyMetadataHash(event: AuditEvent): boolean {
   return event.metadataHash === hashMetadata(event.metadata);
 }
+
+export interface AuditEventBundle {
+  readonly events: readonly AuditEvent[];
+  readonly exportedAt: string;
+  readonly organizationId: string;
+}
+
+export interface SignedAuditEventBundle {
+  readonly algorithm: "ed25519";
+  readonly payload: string;
+  readonly signature: string;
+  readonly keyId?: string;
+  readonly activationVersion?: number;
+}
+
+export interface AuditBundleSigningMetadata {
+  readonly keyId?: string;
+  readonly activationVersion?: number;
+}
+
+export function createAuditEventBundle(
+  events: readonly AuditEvent[],
+  organizationId: string,
+  now?: Date,
+): AuditEventBundle {
+  if (!organizationId) {
+    throw new TypeError("Organization ID is required for audit event bundle.");
+  }
+
+  // Verify all events belong to the organization
+  for (const event of events) {
+    if (event.organizationId !== organizationId) {
+      throw new TypeError(
+        `Audit event bundle cannot contain events from different organizations.`,
+      );
+    }
+  }
+
+  return Object.freeze({
+    events: Object.freeze([...events]),
+    exportedAt: toUtcTimestamp(now ?? new Date()),
+    organizationId,
+  });
+}
+
+export function signAuditEventBundle(
+  bundle: AuditEventBundle,
+  privateKey: KeyObject,
+  metadata?: AuditBundleSigningMetadata,
+): SignedAuditEventBundle {
+  if (!bundle) {
+    throw new TypeError("Audit event bundle is required for signing.");
+  }
+
+  const payload = JSON.stringify(bundle);
+  const signature = sign(null, Buffer.from(payload), privateKey).toString(
+    "base64url",
+  );
+
+  return Object.freeze({
+    algorithm: "ed25519",
+    ...(metadata?.keyId !== undefined ? { keyId: metadata.keyId } : {}),
+    ...(metadata?.activationVersion !== undefined
+      ? { activationVersion: metadata.activationVersion }
+      : {}),
+    payload,
+    signature,
+  });
+}
+
+export function verifyAuditEventBundle(
+  signed: SignedAuditEventBundle,
+  publicKey: KeyObject,
+): boolean {
+  if (signed.algorithm !== "ed25519") return false;
+
+  return verify(
+    null,
+    Buffer.from(signed.payload),
+    publicKey,
+    Buffer.from(signed.signature, "base64url"),
+  );
+}
+
