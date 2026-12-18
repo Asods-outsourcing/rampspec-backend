@@ -162,3 +162,28 @@ export function planReferenceRunCleanup(
     .filter((run) => (run.state === "completed" || run.state === "failed") && Date.parse(run.createdAt) <= expirationTime)
     .map((run) => run.id);
 }
+
+export interface BackupGeneration {
+  readonly id: string;
+  readonly createdAt: string;
+  readonly expiresAt: string;
+  readonly status: "available" | "expired" | "deleted";
+  readonly tenantId?: string;
+  readonly legalHold?: LegalHold;
+}
+
+export function planPruneBackupGenerations(
+  generations: readonly BackupGeneration[],
+  now: Date = new Date(),
+): readonly string[] {
+  return generations
+    .filter((generation) => {
+      // Skip protected generations with active legal holds
+      if (generation.legalHold?.active) {
+        return false;
+      }
+      // Only prune available (not already expired/deleted) generations that have passed expiration
+      return generation.status !== "deleted" && Date.parse(generation.expiresAt) <= now.getTime();
+    })
+    .map((generation) => generation.id);
+}
