@@ -734,6 +734,72 @@ export const openApiDocument = {
           "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
         type: "string",
       },
+      AuditEventId: {
+        pattern:
+          "^audit_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+        type: "string",
+      },
+      AuditEvent: {
+        additionalProperties: false,
+        properties: {
+          action: { minLength: 1, type: "string" },
+          actorId: { minLength: 1, type: "string" },
+          actorType: {
+            enum: ["user", "service_account", "system"],
+            type: "string",
+          },
+          id: { $ref: "#/components/schemas/AuditEventId" },
+          metadata: {
+            additionalProperties: {
+              oneOf: [
+                { type: "string" },
+                { type: "number" },
+                { type: "boolean" },
+                { type: "null" },
+              ],
+            },
+            type: "object",
+          },
+          metadataHash: { pattern: "^[0-9a-f]{64}$", type: "string" },
+          occurredAt: { $ref: "#/components/schemas/UtcTimestamp" },
+          organizationId: { $ref: "#/components/schemas/OrganizationId" },
+          requestId: { $ref: "#/components/schemas/RequestId" },
+          targetId: { minLength: 1, type: "string" },
+          targetType: { minLength: 1, type: "string" },
+          traceId: { oneOf: [{ type: "string" }, { type: "null" }] },
+        },
+        required: [
+          "id",
+          "action",
+          "actorId",
+          "actorType",
+          "metadata",
+          "metadataHash",
+          "occurredAt",
+          "organizationId",
+          "requestId",
+          "targetId",
+          "targetType",
+        ],
+        type: "object",
+      },
+      PaginatedAuditEvents: {
+        additionalProperties: false,
+        properties: {
+          events: {
+            items: { $ref: "#/components/schemas/AuditEvent" },
+            type: "array",
+          },
+          nextCursor: {
+            oneOf: [
+              { $ref: "#/components/schemas/OpaqueCursor" },
+              { type: "null" },
+            ],
+          },
+        },
+        required: ["events", "nextCursor"],
+        type: "object",
+      },
     },
     securitySchemes: {
       bearerAuth: {
@@ -1698,6 +1764,84 @@ export const openApiDocument = {
         tags: ["Targets"],
       },
     },
+    "/v1/audit-events": {
+      get: {
+        operationId: "listAuditEvents",
+        parameters: [
+          ...protectedOperationParameters,
+          { $ref: "#/components/parameters/Cursor" },
+          {
+            description: "Filter by actor identifier.",
+            in: "query",
+            name: "actor_id",
+            required: false,
+            schema: { minLength: 1, type: "string" },
+          },
+          {
+            description: "Filter by action.",
+            in: "query",
+            name: "action",
+            required: false,
+            schema: { minLength: 1, type: "string" },
+          },
+          {
+            description: "Filter by target resource identifier.",
+            in: "query",
+            name: "target_id",
+            required: false,
+            schema: { minLength: 1, type: "string" },
+          },
+          {
+            description: "Filter by target resource type.",
+            in: "query",
+            name: "target_type",
+            required: false,
+            schema: { minLength: 1, type: "string" },
+          },
+          {
+            description:
+              "Filter by start of time window (inclusive, ISO 8601 UTC).",
+            in: "query",
+            name: "start_time",
+            required: false,
+            schema: {
+              format: "date-time",
+              pattern:
+                "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+              type: "string",
+            },
+          },
+          {
+            description: "Filter by end of time window (inclusive, ISO 8601 UTC).",
+            in: "query",
+            name: "end_time",
+            required: false,
+            schema: {
+              format: "date-time",
+              pattern:
+                "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+              type: "string",
+            },
+          },
+          {
+            description: "Maximum number of events per page (1-1000, default 100).",
+            in: "query",
+            name: "limit",
+            required: false,
+            schema: { maximum: 1000, minimum: 1, type: "integer" },
+          },
+        ],
+        responses: {
+          "200": jsonResponse("A page of audit events.", {
+            $ref: "#/components/schemas/PaginatedAuditEvents",
+          }),
+          "400": { $ref: "#/components/responses/Problem" },
+          "401": { $ref: "#/components/responses/Problem" },
+        },
+        summary: "List audit events",
+        tags: ["Audit"],
+      },
+    },
     "/v1/secret-references/{secretReferenceId}": {
       delete: {
         operationId: "deleteSecretReference",
@@ -1775,6 +1919,10 @@ export const openApiDocument = {
     {
       description: "A constrained, durable SEP-1 reviewer workflow.",
       name: "Reference runs",
+    },
+    {
+      description: "Immutable append-only event log for observability and compliance.",
+      name: "Audit",
     },
   ],
 } as const;
